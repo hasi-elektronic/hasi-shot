@@ -1,0 +1,29 @@
+name: Tests
+
+# Schnelle Prüfung bei jedem Push/PR: nur die plattformneutralen Core-Tests (C#) auf Ubuntu (1-fach gezählt, ~1 Minute).
+# Die Swift-Tests brauchen macOS (10-fach) und laufen lokal vor jedem Commit; der volle Build läuft nur bei Tags (release.yml).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-tests:
+    name: Core-Tests (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: "8.0.x"
+      - name: C#-Core-Tests
+        run: dotnet test windows/HasiShot.Core.Tests --nologo

@@ -1,0 +1,156 @@
+name: Build & Release
+
+# Läuft NUR bei einem Versions-Tag (v1.2.3) oder manuell. Normale Pushes lösen keinen Build aus:
+# macOS-Runner zählen 10-fach auf das Actions-Kontingent, ein Build kostet ~120 Kontingent-Minuten.
+# Neue Version veröffentlichen: scripts/release.sh 1.7.0
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  id-token: write # Anmeldung bei Azure zum Signieren (Windows)
+
+jobs:
+  mac:
+    name: macOS DMG
+    runs-on: macos-15
+    environment: release-signing # Signatur + Notarisierung: Secrets nur in diesem Environment
+    env:
+      HAS_CERT: ${{ secrets.MAC_CERT_P12 != '' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Tests
+        run: swift test --scratch-path /tmp/hasishot-build
+
+      - name: Zertifikat importieren
+        if: env.HAS_CERT == 'true'
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          echo "$MAC_CERT_P12" | base64 --decode > /tmp/cert.p12
+          security create-keychain -p ci-pass build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p ci-pass build.keychain
+          security import /tmp/cert.p12 -k build.keychain -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci-pass build.keychain
+          security find-identity -v -p codesigning build.keychain
+
+      - name: App bauen
+        run: |
+          sed -i '' 's|SCRATCH="$HOME/Library/Caches/hasishot-build"|SCRATCH="/tmp/hasishot-build"|' scripts/build-app.sh
+          scripts/build-app.sh
+
+      - name: DMG (notarisiert, wenn Secrets vorhanden)
+        env:
+          ASC_KEY_B64: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+        run: |
+          if [ -n "$ASC_KEY_B64" ] && [ -n "$MAC_CERT_P12" ]; then
+            echo "$ASC_KEY_B64" | base64 --decode > /tmp/AuthKey.p8
+            ASC_KEY_PATH=/tmp/AuthKey.p8 scripts/make-dmg.sh /tmp/hasishot-build/HasiShot.app --notarize
+          else
+            echo "::warning::Keine Signatur-Secrets – DMG wird unsigniert gebaut"
+            scripts/make-dmg.sh /tmp/hasishot-build/HasiShot.app
+          fi
+          ls -la dist
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: HasiShot-macOS
+          path: dist/*.dmg
+
+  windows:
+    name: Windows Setup
+    runs-on: windows-latest
+    environment: release-signing # Azure-OIDC-Subject: repo:…:environment:release-signing
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Tests
+        run: dotnet test windows/HasiShot.Core.Tests --nologo
+
+      - name: Publish
+        run: dotnet publish windows/HasiShot.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o windows/publish
+
+      # Signatur mit Microsoft Artifact Signing ("Hasi-Elektronic"). Anmeldung per OIDC – keine Secrets nötig:
+      # Die IDs sind nicht geheim, Azure lässt nur Workflows aus hasi-elektronic/* zu.
+      - name: Azure-Anmeldung (Signatur)
+        if: runner.os == 'Windows'
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: 5a2bd4d9-004a-4280-a1fd-b46f846dc62a
+          tenant-id: c3f2023b-fc42-4fdd-a45d-d70fe78cd294
+          subscription-id: ae83a62f-4d85-46f0-b0ac-f823fef82750
+
+      - name: Signatur vorbereiten
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $jar = Join-Path $env:RUNNER_TEMP 'jsign.jar'
+          Invoke-WebRequest https://github.com/ebourg/jsign/releases/download/7.1/jsign-7.1.jar -OutFile $jar
+          $token = az account get-access-token --resource https://codesigning.azure.net --query accessToken -o tsv
+          if (-not $token) { throw 'Kein Zugriffstoken für Artifact Signing' }
+          Write-Host "::add-mask::$token"
+          $script = Join-Path $env:GITHUB_WORKSPACE 'scripts\sign-win.ps1'
+          @(
+            "JSIGN_JAR=$jar", "SIGN_TOKEN=$token", 'SIGN_HOST=neu.codesigning.azure.net',
+            'SIGN_ACCOUNT=hasi-elektronic-signing', 'SIGN_PROFILE=hasi-pdf', 'SIGN_NAME=HasiShot',
+            "SIGN_SCRIPT=$script"
+          ) | Add-Content $env:GITHUB_ENV
+
+      - name: Programm signieren
+        shell: pwsh
+        run: scripts/sign-win.ps1 windows/publish/HasiShot.exe
+
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if ($env:SIGN_TOKEN) { & $iscc /DSIGN "/Shasi=pwsh -NoProfile -File $env:SIGN_SCRIPT `$f" windows\installer\HasiShot.iss }
+          else { & $iscc windows\installer\HasiShot.iss }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist
+
+      - name: Signatur prüfen
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem dist/*.exe, windows/publish/HasiShot.exe) {
+            $s = Get-AuthenticodeSignature $f.FullName
+            Write-Host "$($f.Name): $($s.Status) – $($s.SignerCertificate.Subject)"
+            if ($s.Status -ne 'Valid') { Write-Host "::error title=Nicht signiert::$($f.Name)"; exit 1 }
+          }
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: HasiShot-Windows
+          path: dist/*.exe
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          files: |
+            artifacts/HasiShot-macOS/*.dmg
+            artifacts/HasiShot-Windows/*.exe
+          generate_release_notes: true

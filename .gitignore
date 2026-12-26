@@ -1,0 +1,11 @@
+.build/
+build/
+.swiftpm/
+*.xcodeproj
+.DS_Store
+dist/
+
+# .NET
+windows/**/bin/
+windows/**/obj/
+windows/publish/
