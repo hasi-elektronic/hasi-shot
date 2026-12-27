@@ -250,7 +250,8 @@ enum GuideExporter {
         let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "dd.MM.yyyy"
         let customer = guide.customer.trimmingCharacters(in: .whitespaces)
         let subtitle = (customer.isEmpty ? "" : "Kunde: \(customer) · ") + f.string(from: Date())
-        let doc = PdfWriter.Document(title: guide.title, subtitle: subtitle, footer: "Hasi Elektronic · 07042/16391 · hasi-elektronic.de", logo: logo(), steps: steps)
+        let footer = WatermarkDefaults.guideFooter(watermarkText: Settings.watermarkText)
+        let doc = PdfWriter.Document(title: guide.title, subtitle: subtitle, footer: footer, logo: nil, steps: steps)
         return PdfWriter.render(doc)
     }
 

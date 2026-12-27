@@ -226,7 +226,8 @@ public static class GuideExporter
         }
         var customer = guide.Customer.Trim();
         var subtitle = (customer.Length == 0 ? "" : $"Kunde: {customer} · ") + DateTime.Now.ToString("dd.MM.yyyy");
-        return PdfWriter.Render(new PdfWriter.Document(guide.Title, subtitle, "Hasi Elektronic · 07042/16391 · hasi-elektronic.de", Logo(), steps));
+        var footer = HasiShot.Core.WatermarkDefaults.GuideFooter(Settings.Current.WatermarkText);
+        return PdfWriter.Render(new PdfWriter.Document(guide.Title, subtitle, footer, null, steps));
     }
 
     public static PdfWriter.Image Jpeg(BitmapSource source)

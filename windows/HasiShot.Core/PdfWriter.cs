@@ -100,7 +100,9 @@ public static class PdfWriter
         for (int i = 0; i < pages.Count; i++)
         {
             var page = pages[i];
-            page.Content.Append($"BT 0.45 0.45 0.45 rg /F1 9 Tf {F(Margin)} 28 Td ({Escape(doc.Footer)}) Tj ET\n");
+            var trimmedFooter = (doc.Footer ?? "").Trim();
+            if (trimmedFooter.Length > 0)
+                page.Content.Append($"BT 0.45 0.45 0.45 rg /F1 9 Tf {F(Margin)} 28 Td ({Escape(trimmedFooter)}) Tj ET\n");
             var label = $"Seite {i + 1}/{total}";
             page.Content.Append($"BT 0.45 0.45 0.45 rg /F1 9 Tf {F(PageWidth - Margin - TextWidth(label, 9))} 28 Td ({Escape(label)}) Tj ET\n");
             var content = Latin1(page.Content.ToString());

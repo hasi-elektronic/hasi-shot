@@ -129,13 +129,27 @@ enum Settings {
         get { d.object(forKey: "defaultWidthIndex") as? Int ?? 1 }
         set { d.set(newValue, forKey: "defaultWidthIndex"); notify() }
     }
+    private static let legacyMigrationKey = "legacyHasiWatermarkMigrated"
+
+    private static func ensureWatermarkMigrated() {
+        guard !d.bool(forKey: legacyMigrationKey) else { return }
+        let state = WatermarkDefaults.migrate(
+            enabled: d.object(forKey: "watermarkEnabled") as? Bool,
+            text: d.string(forKey: "watermarkText"),
+            migrated: false
+        )
+        d.set(state.enabled, forKey: "watermarkEnabled")
+        d.set(state.text, forKey: "watermarkText")
+        d.set(true, forKey: legacyMigrationKey)
+    }
+
     static var watermarkEnabled: Bool {
-        get { d.object(forKey: "watermarkEnabled") as? Bool ?? true }
-        set { d.set(newValue, forKey: "watermarkEnabled"); notify() }
+        get { ensureWatermarkMigrated(); return d.object(forKey: "watermarkEnabled") as? Bool ?? false }
+        set { d.set(true, forKey: legacyMigrationKey); d.set(newValue, forKey: "watermarkEnabled"); notify() }
     }
     static var watermarkText: String {
-        get { d.string(forKey: "watermarkText") ?? "Hasi Elektronic · 07042/16391" }
-        set { d.set(newValue, forKey: "watermarkText"); notify() }
+        get { ensureWatermarkMigrated(); return d.string(forKey: "watermarkText") ?? "" }
+        set { d.set(true, forKey: legacyMigrationKey); d.set(newValue, forKey: "watermarkText"); notify() }
     }
     static var watermarkDate: Bool {
         get { d.object(forKey: "watermarkDate") as? Bool ?? true }
@@ -167,7 +181,7 @@ enum Settings {
         return text.isEmpty ? f.string(from: Date()) : "\(text) · \(f.string(from: Date()))"
     }
 
-    static func applyAtLaunch() { Exporter.autoSaveDirectoryOverride = saveFolder }
+    static func applyAtLaunch() { ensureWatermarkMigrated(); Exporter.autoSaveDirectoryOverride = saveFolder }
 
     private static func notify() { NotificationCenter.default.post(name: changed, object: nil) }
 }

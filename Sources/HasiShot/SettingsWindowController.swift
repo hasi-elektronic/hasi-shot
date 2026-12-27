@@ -45,7 +45,7 @@ final class SettingsWindowController: NSWindowController {
         let defaults = NSStackView(views: [NSTextField(labelWithString: "Farbe"), colorPopup, NSTextField(labelWithString: "Stärke"), widthPopup]); defaults.spacing = 8
 
         let wmOn = NSButton(checkboxWithTitle: "Wasserzeichen unten rechts", target: self, action: #selector(toggleWatermark)); wmOn.state = Settings.watermarkEnabled ? .on : .off
-        watermarkField.placeholderString = "Text"; watermarkField.target = self; watermarkField.action = #selector(watermarkTextChanged)
+        watermarkField.placeholderString = WatermarkDefaults.placeholder; watermarkField.target = self; watermarkField.action = #selector(watermarkTextChanged)
         watermarkField.delegate = self
         let wmDate = NSButton(checkboxWithTitle: "mit Datum", target: self, action: #selector(toggleWatermarkDate)); wmDate.state = Settings.watermarkDate ? .on : .off
         let wmRow = NSStackView(views: [watermarkField, wmDate]); wmRow.spacing = 8

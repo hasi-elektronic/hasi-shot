@@ -112,7 +112,10 @@ public enum PdfWriter {
         let total = pages.count
         var pageObjects: [Int] = []
         for (i, var page) in pages.enumerated() {
-            page.content += "BT 0.45 0.45 0.45 rg /F1 9 Tf \(fmt(margin)) 28 Td (\(escape(doc.footer))) Tj ET\n"
+            let trimmedFooter = doc.footer.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedFooter.isEmpty {
+                page.content += "BT 0.45 0.45 0.45 rg /F1 9 Tf \(fmt(margin)) 28 Td (\(escape(trimmedFooter))) Tj ET\n"
+            }
             let label = "Seite \(i + 1)/\(total)"
             page.content += "BT 0.45 0.45 0.45 rg /F1 9 Tf \(fmt(pageWidth - margin - textWidth(label, size: 9))) 28 Td (\(escape(label))) Tj ET\n"
             let contentData = Data(page.content.utf8)
