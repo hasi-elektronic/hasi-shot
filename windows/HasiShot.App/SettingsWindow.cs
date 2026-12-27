@@ -61,13 +61,29 @@ public sealed class SettingsWindow : Window
             new TextBlock { Text = "Stärke", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) }, width));
 
         var wmOn = Check("Wasserzeichen unten rechts", _s.WatermarkEnabled, v => { _s.WatermarkEnabled = v; _s.Save(); });
-        var wmText = new TextBox { Text = _s.WatermarkText, MinWidth = 260 };
-        wmText.TextChanged += (_, _) => { _s.WatermarkText = wmText.Text; _s.Save(); };
+        var wmText = new TextBox { Text = _s.WatermarkText, MinWidth = 260, Background = System.Windows.Media.Brushes.Transparent };
+        var wmPlaceholder = new TextBlock
+        {
+            Text = HasiShot.Core.WatermarkDefaults.Placeholder,
+            Foreground = SystemColors.GrayTextBrush,
+            Margin = new Thickness(5, 3, 4, 0),
+            IsHitTestVisible = false,
+            Visibility = string.IsNullOrEmpty(_s.WatermarkText) ? Visibility.Visible : Visibility.Collapsed,
+        };
+        wmText.TextChanged += (_, _) =>
+        {
+            wmPlaceholder.Visibility = string.IsNullOrEmpty(wmText.Text) ? Visibility.Visible : Visibility.Collapsed;
+            _s.WatermarkText = wmText.Text;
+            _s.Save();
+        };
+        var wmInput = new Grid { MinWidth = 260, Background = SystemColors.WindowBrush };
+        wmInput.Children.Add(wmPlaceholder);
+        wmInput.Children.Add(wmText);
         var wmDate = Check("mit Datum", _s.WatermarkDate, v => { _s.WatermarkDate = v; _s.Save(); });
         wmDate.Margin = new Thickness(10, 0, 0, 0);
         var wmStack = new StackPanel();
         wmStack.Children.Add(wmOn);
-        wmStack.Children.Add(Row(wmText, wmDate));
+        wmStack.Children.Add(Row(wmInput, wmDate));
         AddRow(grid, "Wasserzeichen", wmStack);
 
         var autostart = Check("HasiShot beim Anmelden starten", Settings.Autostart, v => { try { Settings.Autostart = v; } catch { } });

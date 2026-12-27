@@ -79,9 +79,11 @@ public sealed class Settings
     public string CustomColorHex { get; set; } = "#944AD9";
     /// <summary>Zuletzt im Sichern-Dialog gewähltes Format: 1 = PNG, 2 = PDF (A4).</summary>
     public int SaveFormatIndex { get; set; } = 1;
-    public bool WatermarkEnabled { get; set; } = true;
-    public string WatermarkText { get; set; } = "Hasi Elektronic · 07042/16391";
+    public bool WatermarkEnabled { get; set; } = false;
+    public string WatermarkText { get; set; } = "";
     public bool WatermarkDate { get; set; } = true;
+    /// <summary>Einmalige Migration alter Hasi-Standardwerte (&lt;= 1.11.0) wurde abgeschlossen.</summary>
+    public bool LegacyHasiWatermarkMigrated { get; set; }
     /// <summary>Eigene Stempel. Leere Liste ist erlaubt — dann bietet der Editor keine an.</summary>
     public System.Collections.Generic.List<StampDefinition> Stamps { get; set; } = StampDefinition.Defaults();
     /// <summary>Hinweis „An Taskleiste anheften“ wurde beim ersten Start gezeigt.</summary>
@@ -111,14 +113,27 @@ public sealed class Settings
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+            {
+                var loaded = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+                if (!loaded.LegacyHasiWatermarkMigrated)
+                {
+                    var state = HasiShot.Core.WatermarkDefaults.Migrate(loaded.WatermarkEnabled, loaded.WatermarkText, false);
+                    var clearedLegacy = HasiShot.Core.WatermarkDefaults.IsLegacyHasiText(loaded.WatermarkText);
+                    loaded.WatermarkEnabled = state.Enabled;
+                    loaded.WatermarkText = state.Text;
+                    loaded.LegacyHasiWatermarkMigrated = true;
+                    if (clearedLegacy) loaded.Save();
+                }
+                return loaded;
+            }
         }
         catch { /* defekte Datei → Standardwerte */ }
-        return new Settings();
+        return new Settings { LegacyHasiWatermarkMigrated = true };
     }
 
     public void Save()
     {
+        LegacyHasiWatermarkMigrated = true;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
